@@ -23,9 +23,15 @@ expect_eq() {
 }
 
 # Run a one-off curl Pod inside the cluster and print its output.
+# (Not `kubectl run --rm -i`: a short-lived Pod can exit before the
+#  terminal attaches, and its output is lost.)
 incluster_curl() {
-  kubectl run "curl-$RANDOM" --rm -i --restart=Never --quiet \
-    --image=curlimages/curl:8.11.1 -- curl -s --max-time 5 "$@"
+  local name="curl-$RANDOM"
+  kubectl run "$name" --restart=Never --image=curlimages/curl:8.11.1 \
+    -- curl -s --max-time 5 "$@" >/dev/null
+  kubectl wait --for=jsonpath='{.status.phase}'=Succeeded "pod/$name" --timeout=90s >/dev/null
+  kubectl logs "$name"
+  kubectl delete pod "$name" --wait=false >/dev/null
 }
 
 dump_debug() {
