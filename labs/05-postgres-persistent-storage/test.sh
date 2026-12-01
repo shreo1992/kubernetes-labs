@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Lab 05 end-to-end test
 source "$(dirname "$0")/../../scripts/lib.sh"
-cd "$(dirname "$0")"
+cd "$(dirname "$0")" || exit 1
 L=app=postgres-server
 psql() { kubectl exec deploy/postgres-server -- psql -U postgres -d shop -tAc "$1"; }
 

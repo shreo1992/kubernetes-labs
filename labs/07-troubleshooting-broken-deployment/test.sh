@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Lab 07 end-to-end test: reproduce the incident, triage, fix three faults
 source "$(dirname "$0")/../../scripts/lib.sh"
-cd "$(dirname "$0")"
+cd "$(dirname "$0")" || exit 1
 D=deployment/broken-workload
 L=app=core-api-service
 

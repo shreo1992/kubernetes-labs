@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Lab 01 end-to-end test
 source "$(dirname "$0")/../../scripts/lib.sh"
-cd "$(dirname "$0")"
+cd "$(dirname "$0")" || exit 1
 NS=lab-01 POD=transactional-processor
 
 step "Apply manifest"

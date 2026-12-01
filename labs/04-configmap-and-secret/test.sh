@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Lab 04 end-to-end test
 source "$(dirname "$0")/../../scripts/lib.sh"
-cd "$(dirname "$0")"
+cd "$(dirname "$0")" || exit 1
 POD=config-demo-pod
 
 step "Apply manifest"

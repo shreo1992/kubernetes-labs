@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Lab 03 end-to-end test (installs ingress-nginx into the kind cluster)
 source "$(dirname "$0")/../../scripts/lib.sh"
-cd "$(dirname "$0")"
+cd "$(dirname "$0")" || exit 1
 EXPECTED="Hello from Order Backend Service!"
 
 step "Install ingress-nginx and make it the default IngressClass"

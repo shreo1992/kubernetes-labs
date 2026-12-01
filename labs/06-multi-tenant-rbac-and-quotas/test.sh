@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Lab 06 end-to-end test
 source "$(dirname "$0")/../../scripts/lib.sh"
-cd "$(dirname "$0")"
+cd "$(dirname "$0")" || exit 1
 NS=tenant-finance
 SA=system:serviceaccount:tenant-finance:finance-developer
 can() { kubectl auth can-i "$@" --as=$SA || true; }

@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Lab 02 end-to-end test
 source "$(dirname "$0")/../../scripts/lib.sh"
-cd "$(dirname "$0")"
+cd "$(dirname "$0")" || exit 1
 D=deployment/web-store
 image() { kubectl get $D -o jsonpath='{.spec.template.spec.containers[0].image}'; }
 ready() { kubectl get $D -o jsonpath='{.status.readyReplicas}'; }
