@@ -1,0 +1,83 @@
+# =====================================================================
+# Lab 05 - PostgreSQL on a PersistentVolumeClaim
+# Data survives Pod deletion because it lives on the claimed volume,
+# not in the container filesystem.
+# =====================================================================
+
+# Step 1 - PersistentVolumeClaim
+# No storageClassName -> the cluster's default StorageClass dynamically
+# provisions a PV and binds it. With volumeBindingMode WaitForFirstConsumer
+# the claim stays Pending until the Pod is scheduled - that is expected.
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: postgres-pvc
+  namespace: default
+spec:
+  accessModes:
+    - ReadWriteOnce             # mountable read-write by a single node
+  resources:
+    requests:
+      storage: 1Gi
+
+---
+# Step 2 - Deployment
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: postgres-server
+  namespace: default
+  labels:
+    app: postgres-server
+spec:
+  replicas: 1
+
+  # Recreate stops the old Pod completely before starting the new one.
+  # A RollingUpdate could run two postgres instances against the same data
+  # directory, or hang waiting for the RWO volume to detach.
+  strategy:
+    type: Recreate
+
+  selector:
+    matchLabels:
+      app: postgres-server
+  template:
+    metadata:
+      labels:
+        app: postgres-server
+    spec:
+      containers:
+        - name: postgres
+          image: postgres:16-alpine
+          ports:
+            - containerPort: 5432
+
+          # Step 3 - Settings read by the image on first start.
+          # In production the password belongs in a Secret.
+          env:
+            - name: POSTGRES_PASSWORD
+              value: "MasterDbPass2026"
+            - name: POSTGRES_DB
+              value: "shop"
+            # Subdirectory inside the mount: many volumes contain lost+found
+            # at their root and initdb refuses a non-empty directory.
+            - name: PGDATA
+              value: "/var/lib/postgresql/data/pgdata"
+
+          # Step 4 - Mount the volume at postgres' data path
+          volumeMounts:
+            - name: db-data
+              mountPath: /var/lib/postgresql/data
+
+          # Pod is Ready only once postgres accepts connections
+          readinessProbe:
+            exec:
+              command: ["pg_isready", "-U", "postgres", "-d", "shop"]
+            initialDelaySeconds: 5
+            periodSeconds: 5
+
+      # Step 5 - Volume backed by the claim
+      volumes:
+        - name: db-data
+          persistentVolumeClaim:
+            claimName: postgres-pvc

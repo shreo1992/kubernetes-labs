@@ -1,0 +1,98 @@
+# =====================================================================
+# Lab 01 - Multi-container Pod: app + log sidecar + health probes
+#
+# One Pod runs two containers that share an emptyDir volume:
+#   - app-worker  writes a transaction line every 2 seconds
+#   - log-sidecar tails that file to stdout (so `kubectl logs` shows it)
+# The app container is protected by startup, readiness and liveness probes
+# that all check for the marker file /var/log/app/ready.txt.
+# =====================================================================
+
+# Step 1 - Namespace that isolates everything in this lab
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: lab-01
+
+---
+# Step 2 - The Pod
+# A bare Pod (not a Deployment) is used on purpose: a Deployment would add
+# a random suffix to the Pod name, and the lab requires the exact name.
+apiVersion: v1
+kind: Pod
+metadata:
+  name: transactional-processor
+  namespace: lab-01
+  labels:
+    app: transactional-processor
+spec:
+
+  # Step 3 - Shared volume
+  # emptyDir is created empty when the Pod starts and lives as long as the Pod.
+  # Every container that mounts it sees the same files.
+  volumes:
+    - name: shared-logs
+      emptyDir: {}
+
+  containers:
+
+    # Step 4 - Application container
+    # 1) creates the readiness marker file
+    # 2) appends one transaction line every 2 seconds
+    - name: app-worker
+      image: busybox:1.36
+      command: ["/bin/sh", "-c"]
+      args:
+        - |
+          touch /var/log/app/ready.txt
+          i=0
+          while true; do
+            i=$((i+1))
+            echo "$(date '+%Y-%m-%d %H:%M:%S') transaction #$i processed" >> /var/log/app/transactions.log
+            sleep 2
+          done
+      volumeMounts:
+        - name: shared-logs
+          mountPath: /var/log/app
+
+      # Step 5 - Probes (all three run `test -f /var/log/app/ready.txt`)
+
+      # startupProbe: runs first; liveness/readiness wait until it succeeds.
+      # Allows up to 30s (15 x 2s) for the app to start.
+      startupProbe:
+        exec:
+          command: ["test", "-f", "/var/log/app/ready.txt"]
+        periodSeconds: 2
+        failureThreshold: 15
+
+      # readinessProbe: decides whether the container receives traffic.
+      # On failure READY drops from 2/2 to 1/2 - no restart.
+      # Fast on purpose (3s, single failure) so the change is visible quickly.
+      readinessProbe:
+        exec:
+          command: ["test", "-f", "/var/log/app/ready.txt"]
+        periodSeconds: 3
+        failureThreshold: 1
+        successThreshold: 1
+
+      # livenessProbe: on failure the kubelet restarts the container.
+      # Slow on purpose (10s x 6 = ~60s) so you can observe 1/2 and restore
+      # the file manually before a restart happens.
+      livenessProbe:
+        exec:
+          command: ["test", "-f", "/var/log/app/ready.txt"]
+        periodSeconds: 10
+        failureThreshold: 6
+
+    # Step 6 - Sidecar container
+    # Waits for the log file (both containers start together), then follows it.
+    - name: log-sidecar
+      image: busybox:1.36
+      command: ["/bin/sh", "-c"]
+      args:
+        - |
+          until [ -f /var/log/app/transactions.log ]; do sleep 1; done
+          tail -f /var/log/app/transactions.log
+      volumeMounts:
+        - name: shared-logs
+          mountPath: /var/log/app

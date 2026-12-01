@@ -1,0 +1,76 @@
+# =====================================================================
+# Lab 03 - Expose a backend with a ClusterIP Service, reach it by DNS,
+#          and route external HTTP traffic to it with an Ingress
+# =====================================================================
+
+# Step 1 - The backend: 2 replicas of a tiny HTTP echo server
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: order-backend
+  namespace: default
+  labels:
+    app: order-backend
+spec:
+  replicas: 2
+  selector:
+    matchLabels:
+      app: order-backend
+  template:
+    metadata:
+      labels:
+        app: order-backend          # the Service selects Pods by this label
+    spec:
+      containers:
+        - name: api
+          image: hashicorp/http-echo:0.2.3
+          args:
+            - "-text=Hello from Order Backend Service!"
+          ports:
+            - containerPort: 5678
+
+---
+# Step 2 - ClusterIP Service
+# Gives the Pods a stable virtual IP and DNS names:
+#   order-service                             (same namespace)
+#   order-service.default.svc.cluster.local   (fully qualified)
+# and load-balances across every Pod labelled app=order-backend.
+apiVersion: v1
+kind: Service
+metadata:
+  name: order-service
+  namespace: default
+spec:
+  type: ClusterIP
+  selector:
+    app: order-backend
+  ports:
+    - name: http
+      protocol: TCP
+      port: 80            # port clients use on the Service
+      targetPort: 5678    # port the traffic is forwarded to inside the Pod
+
+---
+# Step 3 - Ingress
+# Requests for host api.localdev.me with a path starting with /orders
+# go to order-service:80. An ingress controller (e.g. ingress-nginx) must be
+# running for the rule to take effect; without one the object is still
+# created but gets no ADDRESS.
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: api-gateway-ingress
+  namespace: default
+spec:
+  # No ingressClassName: the cluster's default IngressClass is used.
+  rules:
+    - host: api.localdev.me
+      http:
+        paths:
+          - path: /orders
+            pathType: Prefix      # matches /orders and /orders/123
+            backend:
+              service:
+                name: order-service
+                port:
+                  number: 80

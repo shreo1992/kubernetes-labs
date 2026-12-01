@@ -1,0 +1,41 @@
+# =====================================================================
+# Lab 07 - The "midnight incident": a Deployment with three hidden faults
+#
+# DO NOT read the comments below before attempting the lab yourself.
+# Each fault only becomes visible after the previous one is fixed.
+# =====================================================================
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: broken-workload
+  namespace: default
+  labels:
+    app: core-api-service
+spec:
+  replicas: 3
+  selector:
+    matchLabels:
+      app: core-api-service
+  template:
+    metadata:
+      labels:
+        app: core-api-service
+    spec:
+      containers:
+        - name: api
+          # Fault 1: this tag does not exist -> ImagePullBackOff
+          image: nginx:1.25.999-broken-tag
+          ports:
+            - containerPort: 80
+          resources:
+            limits:
+              # Fault 2: far too little memory for nginx -> OOMKilled (exit 137)
+              memory: 4Mi
+          readinessProbe:
+            httpGet:
+              # Fault 3: nginx returns 404 here -> Running but 0/1 Ready
+              path: /non-existent-health-path
+              port: 80
+            periodSeconds: 2
+            failureThreshold: 2
+            timeoutSeconds: 1

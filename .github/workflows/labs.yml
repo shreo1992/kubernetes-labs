@@ -1,0 +1,56 @@
+name: Kubernetes Labs
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+  schedule:
+    - cron: "0 6 * * 1"   # weekly re-run to catch image or API drift
+
+jobs:
+  lint:
+    name: Validate manifests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install kubeconform
+        run: |
+          curl -sSL https://github.com/yannh/kubeconform/releases/download/v0.6.7/kubeconform-linux-amd64.tar.gz | tar xz
+          sudo mv kubeconform /usr/local/bin/
+      - name: kubeconform
+        run: kubeconform -strict -summary labs/*/*.yaml
+      - name: shellcheck
+        run: shellcheck -S warning -e SC1090,SC1091,SC2016 scripts/*.sh labs/*/test.sh
+
+  lab:
+    name: ${{ matrix.lab }}
+    needs: lint
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        lab:
+          - 01-sidecar-and-probes
+          - 02-rolling-update-and-rollback
+          - 03-service-dns-and-ingress
+          - 04-configmap-and-secret
+          - 05-postgres-persistent-storage
+          - 06-multi-tenant-rbac-and-quotas
+          - 07-troubleshooting-broken-deployment
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Create kind cluster
+        uses: helm/kind-action@v1.12.0
+        with:
+          cluster_name: labs
+          config: kind-config.yaml
+
+      - name: Cluster info
+        run: |
+          kubectl version
+          kubectl get nodes -o wide
+
+      - name: Run lab test
+        run: bash labs/${{ matrix.lab }}/test.sh

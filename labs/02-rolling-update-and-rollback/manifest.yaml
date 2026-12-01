@@ -1,0 +1,59 @@
+# =====================================================================
+# Lab 02 - Zero-downtime rolling update, a broken release, and rollback
+# =====================================================================
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: web-store
+  namespace: default
+  labels:
+    app: web-store
+  annotations:
+    # Shown in the CHANGE-CAUSE column of `kubectl rollout history`
+    kubernetes.io/change-cause: "v1: nginx:1.24-alpine"
+spec:
+  # Step 1 - Capacity and history
+  replicas: 4                 # 4 Pods at all times
+  revisionHistoryLimit: 5     # keep 5 old ReplicaSets so we can roll back
+
+  # Step 2 - Zero-downtime update strategy
+  # maxSurge: 1        -> at most one extra Pod during the update (5 total)
+  # maxUnavailable: 0  -> never remove a healthy Pod before its replacement is Ready
+  # Result: a broken release stalls on a single new Pod while the
+  # 4 existing Pods keep serving traffic.
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxSurge: 1
+      maxUnavailable: 0
+
+  # Step 3 - Selector must match the Pod template labels
+  selector:
+    matchLabels:
+      app: web-store
+
+  # Step 4 - Pod template
+  template:
+    metadata:
+      labels:
+        app: web-store
+    spec:
+      containers:
+        - name: nginx
+          image: nginx:1.24-alpine
+          ports:
+            - containerPort: 80
+          # Requests are used by the scheduler to place the Pod
+          resources:
+            requests:
+              cpu: 50m
+              memory: 64Mi
+          # HTTP readiness probe: a Pod only counts as Ready (and only then is an
+          # old Pod removed) once GET / on port 80 returns a success code.
+          readinessProbe:
+            httpGet:
+              path: /
+              port: 80
+            initialDelaySeconds: 2
+            periodSeconds: 5
+            failureThreshold: 3

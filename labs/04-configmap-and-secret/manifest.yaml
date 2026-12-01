@@ -1,0 +1,88 @@
+# =====================================================================
+# Lab 04 - Externalised configuration with a ConfigMap and a Secret
+#
+# Delivered to the Pod two ways:
+#   - environment variables: read once, when the container starts
+#   - volume-mounted files:  updated in place while the Pod is running
+# =====================================================================
+
+# Step 1 - ConfigMap (non-sensitive settings)
+# When mounted as a volume, every key becomes a file:
+#   /etc/config/APP_ENV, /etc/config/MAX_RETRIES, /etc/config/gateway.properties
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: payment-config
+  namespace: default
+data:
+  APP_ENV: "staging"
+  MAX_RETRIES: "5"              # ConfigMap values must be strings
+  gateway.properties: |
+    timeout.connect=5000
+    timeout.read=10000
+    log.level=DEBUG
+
+---
+# Step 2 - Secret (credentials)
+# stringData lets you write plain text; the API server stores it base64-encoded.
+# base64 is an encoding, not encryption - real protection comes from RBAC and
+# encryption at rest for etcd.
+apiVersion: v1
+kind: Secret
+metadata:
+  name: payment-secret
+  namespace: default
+type: Opaque
+stringData:
+  API_KEY: "prod-secret-token-xyz-98214"   # demo value for the lab
+
+---
+# Step 3 - Pod consuming both
+apiVersion: v1
+kind: Pod
+metadata:
+  name: config-demo-pod
+  namespace: default
+spec:
+  containers:
+    - name: app
+      image: busybox:1.36
+      # Prints the injected values and the file (visible in `kubectl logs`),
+      # then stays alive for an hour.
+      command: ["/bin/sh", "-c"]
+      args:
+        - |
+          echo "APP_ENV=$APP_ENV"
+          echo "API_KEY=$API_KEY"
+          echo "--- /etc/config/gateway.properties ---"
+          cat /etc/config/gateway.properties
+          sleep 3600
+
+      # Step 4 - Environment variables, each pointing at one key
+      env:
+        - name: APP_ENV
+          valueFrom:
+            configMapKeyRef:
+              name: payment-config
+              key: APP_ENV
+        - name: API_KEY
+          valueFrom:
+            secretKeyRef:
+              name: payment-secret
+              key: API_KEY
+
+      # Step 5 - Mount the whole ConfigMap read-only at /etc/config
+      volumeMounts:
+        - name: config-volume
+          mountPath: /etc/config
+          readOnly: true
+
+  # Step 6 - ConfigMap volume
+  # The kubelet writes files into a timestamped directory and points the
+  # ..data symlink at it; each file is a symlink into ..data. On update it
+  # writes a new directory and swaps ..data atomically, so changes appear
+  # without a restart. (A subPath mount would never be updated.)
+  volumes:
+    - name: config-volume
+      configMap:
+        name: payment-config

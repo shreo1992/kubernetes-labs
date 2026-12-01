@@ -1,0 +1,90 @@
+# =====================================================================
+# Lab 06 - Team namespace with resource guardrails and a
+#          least-privilege identity, verified with `kubectl auth can-i`
+# =====================================================================
+
+# Step 1 - Dedicated namespace for the team
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: tenant-finance
+
+---
+# Step 2 - LimitRange: default requests/limits for every container
+# Containers created without resources get these values from the admission
+# controller. This matters because the ResourceQuota below rejects any Pod
+# that does not declare requests and limits.
+apiVersion: v1
+kind: LimitRange
+metadata:
+  name: container-limits
+  namespace: tenant-finance
+spec:
+  limits:
+    - type: Container
+      default:                  # default limits
+        cpu: 200m
+        memory: 256Mi
+      defaultRequest:           # default requests
+        cpu: 50m
+        memory: 64Mi
+
+---
+# Step 3 - ResourceQuota: hard ceiling for the whole namespace
+# Any new Pod that would push the totals over the ceiling is rejected.
+apiVersion: v1
+kind: ResourceQuota
+metadata:
+  name: finance-quota
+  namespace: tenant-finance
+spec:
+  hard:
+    requests.cpu: 500m
+    requests.memory: 1Gi
+    limits.cpu: 1000m
+    limits.memory: 2Gi
+    pods: "3"
+
+---
+# Step 4 - ServiceAccount (the identity)
+# Full name: system:serviceaccount:tenant-finance:finance-developer
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: finance-developer
+  namespace: tenant-finance
+
+---
+# Step 5 - Role (namespaced permissions)
+# RBAC is additive only - anything not listed is denied, so Secrets are
+# off-limits simply because they are not listed. apiGroups [""] is the core group.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: pod-manager
+  namespace: tenant-finance
+rules:
+  - apiGroups: [""]
+    resources: ["pods", "services"]
+    verbs: ["get", "list", "watch", "create", "delete"]
+  # pods/log is a separate subresource and must be granted explicitly
+  - apiGroups: [""]
+    resources: ["pods/log"]
+    verbs: ["get"]
+
+---
+# Step 6 - RoleBinding: grant the Role to the ServiceAccount
+# roleRef is immutable; to change it, delete and recreate the binding.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: bind-finance-developer
+  namespace: tenant-finance
+subjects:
+  - kind: ServiceAccount
+    name: finance-developer
+    namespace: tenant-finance
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: pod-manager
